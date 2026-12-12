@@ -23,7 +23,8 @@ class ClickPesaService
 
     public function __construct(?Setting $setting = null)
     {
-        $this->setting = $setting ?: Setting::where('key_name', self::PROVIDER)
+        // The container auto-injects an empty (unsaved) Setting model; only use a persisted one.
+        $this->setting = ($setting && $setting->exists) ? $setting : Setting::where('key_name', self::PROVIDER)
             ->where('settings_type', 'payment_config')
             ->first();
 
@@ -138,10 +139,16 @@ class ClickPesaService
         return self::decryptCredential($this->settings[$key] ?? '');
     }
 
-    public function generateToken(): string
+    public function generateToken(bool $fresh = false): string
     {
         if (!$this->configured()) {
-            throw new RuntimeException('ClickPesa credentials are not configured.');
+            throw new RuntimeException('Payment service is not available right now. Please try again later.');
+        }
+
+        // ClickPesa rate-limits token requests, so reuse a token for ~50 minutes (they last 1 hour).
+        $cacheKey = 'clickpesa_token_' . md5($this->credential('client_id') . $this->credential('api_key'));
+        if (!$fresh && is_string($cached = \Illuminate\Support\Facades\Cache::get($cacheKey)) && $cached !== '') {
+            return $cached;
         }
 
         $response = Http::timeout(30)
@@ -151,18 +158,32 @@ class ClickPesaService
             ])
             ->post(self::BASE_URL . '/generate-token');
 
+        // Provider rate-limits token requests (429): wait briefly and retry up to 2 times.
+        for ($attempt = 0; $attempt < 2 && $response->status() === 429; $attempt++) {
+            $wait = (int) ($response->json('fields.retryAfterSeconds') ?? 3);
+            sleep(max(1, min($wait + 1, 6)));
+            if (is_string($c = \Illuminate\Support\Facades\Cache::get($cacheKey)) && $c !== '') {
+                return $c;
+            }
+            $response = Http::timeout(30)
+                ->withHeaders(['client-id' => $this->credential('client_id'), 'api-key' => $this->credential('api_key')])
+                ->post(self::BASE_URL . '/generate-token');
+        }
+
         if (!$response->successful()) {
             Log::error('ClickPesa token generation failed', [
                 'status' => $response->status(),
                 'body' => $this->safeResponseBody($response),
             ]);
-            throw new RuntimeException('Unable to authenticate with ClickPesa.');
+            throw new RuntimeException('Unable to start the payment right now. Please try again in a moment.');
         }
 
         $token = $response->json('token');
         if (!is_string($token) || $token === '') {
-            throw new RuntimeException('ClickPesa token response did not contain a token.');
+            throw new RuntimeException('Unable to start the payment right now. Please try again in a moment.');
         }
+
+        \Illuminate\Support\Facades\Cache::put($cacheKey, $token, now()->addMinutes(50));
 
         return $token;
     }
@@ -190,7 +211,7 @@ class ClickPesaService
                 'provider_payment_method' => $selectedMethod,
                 'last_api_response' => $body ?: $this->safeResponseBody($response),
             ]);
-            throw new RuntimeException($this->customerSafeMessage($response, 'ClickPesa payment request failed.'));
+            throw new RuntimeException($this->customerSafeMessage($response, 'Payment request failed. Please try again.'));
         }
 
         $this->updatePaymentMetadata($payment, [
@@ -240,7 +261,7 @@ class ClickPesaService
                 'provider_payment_method' => $selectedMethod,
                 'last_api_response' => $body ?: $this->safeResponseBody($response),
             ]);
-            throw new RuntimeException($this->customerSafeMessage($response, 'ClickPesa control number request failed.'));
+            throw new RuntimeException($this->customerSafeMessage($response, 'Control number request failed. Please try again.'));
         }
 
         $this->updatePaymentMetadata($payment, [
@@ -329,11 +350,13 @@ class ClickPesaService
                 throw new RuntimeException('Payment request not found for ClickPesa reference.');
             }
 
-            $this->reconcileProviderPayment($payment, $data);
+            // The webhook body is only a notification: payment state comes from ClickPesa's API.
+            $providerPayment = $this->fetchVerifiedPayment($event, (string) $reference);
+            $this->reconcileProviderPayment($payment, $providerPayment);
 
             $log->update([
                 'payment_request_id' => $payment->id,
-                'provider_transaction_id' => $data['id'] ?? null,
+                'provider_transaction_id' => $providerPayment['id'] ?? null,
                 'processing_status' => 'processed',
                 'processed_at' => now(),
             ]);
@@ -447,7 +470,11 @@ class ClickPesaService
     {
         $payload = $this->withoutChecksumFields($payload);
         $canonicalPayload = $this->canonicalize($payload);
-        $payloadString = json_encode($canonicalPayload, JSON_UNESCAPED_SLASHES);
+        // Must match JavaScript's JSON.stringify, which ClickPesa uses: no escaping of slashes or non-ASCII text.
+        $payloadString = json_encode(
+            $canonicalPayload,
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS
+        );
 
         return hash_hmac('sha256', $payloadString, $secret ?: $this->credential('api_secret'));
     }
@@ -464,11 +491,10 @@ class ClickPesaService
     private function assertValidWebhookChecksum(array $payload): void
     {
         $secret = $this->credential('webhook_secret') ?: $this->credential('api_secret');
-        $checksumRequired = (bool) ($this->settings['checksum_enabled'] ?? false);
         $received = (string) ($payload['checksum'] ?? '');
 
-        if ($secret === '' && !$checksumRequired) {
-            return;
+        if ($secret === '') {
+            throw new RuntimeException('ClickPesa webhook rejected: no webhook or API secret is configured.');
         }
 
         if ($received === '') {
@@ -478,6 +504,36 @@ class ClickPesaService
         if (!$this->validatePayloadChecksum($payload, $received, $secret)) {
             throw new RuntimeException('ClickPesa webhook checksum is invalid.');
         }
+    }
+
+    private function fetchVerifiedPayment(string $event, string $reference): array
+    {
+        $response = $this->get('/payments/' . rawurlencode($reference));
+
+        if (!$response->successful()) {
+            throw new RuntimeException('Unable to verify ClickPesa payment (HTTP ' . $response->status() . ').');
+        }
+
+        $matches = array_values(array_filter(
+            (array) $response->json(),
+            fn ($item) => is_array($item) && ($item['orderReference'] ?? null) === $reference,
+        ));
+
+        $successful = array_values(array_filter(
+            $matches,
+            fn (array $item) => in_array(strtoupper((string) ($item['status'] ?? '')), ['SUCCESS', 'SETTLED'], true),
+        ));
+
+        if ($successful) {
+            return $successful[0];
+        }
+
+        // Failing the request keeps the payment untouched until ClickPesa confirms it.
+        if (!$matches || $event === 'PAYMENT RECEIVED') {
+            throw new RuntimeException('ClickPesa API does not confirm this webhook event.');
+        }
+
+        return $matches[0];
     }
 
     private function post(string $path, array $payload): Response

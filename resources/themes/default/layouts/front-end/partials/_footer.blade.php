@@ -77,6 +77,17 @@
                             </div>
                         @endif
 
+                        {{-- Direct Android download while the Play Store listing is pending --}}
+                        @if(file_exists(base_path('public/download/mbunieshop.apk')))
+                            <div class="mt-3 mb-3 text-center pr-lg-4">
+                                <a class="btn btn--primary btn-sm" download
+                                   href="{{ url('public/download/mbunieshop.apk') }}?v={{ filemtime(base_path('public/download/mbunieshop.apk')) }}">
+                                    <i class="fa fa-android" aria-hidden="true"></i> Pakua App (Android)
+                                </a>
+                                <div class="small mt-2">APK, {{ round(filesize(base_path('public/download/mbunieshop.apk')) / 1048576) }} MB. Baada ya kupakua, fungua faili na uruhusu kusakinisha.</div>
+                            </div>
+                        @endif
+
                         <div class="store-contents d-flex justify-content-center pr-lg-4">
                             @if($web_config['ios']['status'])
                                 <div class="me-2 mb-2">

@@ -438,6 +438,7 @@ const TELEPHONE_CODES = [
     ["name" => 'Syria (+963)', "code" => '963'],
     ["name" => 'Taiwan (+886)', "code" => '886'],
     ["name" => 'Tajikstan (+7)', "code" => '7'],
+    ["name" => 'Tanzania (+255)', "code" => '255'],
     ["name" => 'Thailand (+66)', "code" => '66'],
     ["name" => 'Togo (+228)', "code" => '228'],
     ["name" => 'Tonga (+676)', "code" => '676'],

@@ -88,7 +88,7 @@
                                                                    value="{{ route('web-payment-success') }}">
                                                             <div class="d-flex align-items-center gap-2 mb-2">
                                                                 <img width="24" src="{{ theme_asset('assets/img/icons/money.png') }}" alt="">
-                                                                <span class="fw-bold">ClickPesa</span>
+                                                                <span class="fw-bold">{{ translate('Mobile_Money') }}</span>
                                                             </div>
                                                             @include('payment-methods.partials.click-pesa-checkout-fields', ['payment_gateway' => $payment_gateway])
                                                             <button type="submit" class="btn btn-primary btn-sm w-100">

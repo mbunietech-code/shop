@@ -55,6 +55,16 @@ class ClickPesaServiceTest extends TestCase
         );
     }
 
+    public function test_checksum_does_not_escape_slashes_or_non_ascii_text(): void
+    {
+        $service = new ClickPesaService($this->clickPesaSetting());
+
+        $this->assertSame(
+            hash_hmac('sha256', '{"message":"Zoë / sawa"}', 'checksum-secret'),
+            $service->createPayloadChecksum(['message' => 'Zoë / sawa']),
+        );
+    }
+
     private function clickPesaSetting(): Setting
     {
         $setting = new Setting();

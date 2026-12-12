@@ -1612,3 +1612,8 @@ body {
     opacity: .65;
     box-shadow: none;
 }
+
+
+/* Seller banners: show the whole image instead of cropping it */
+.others-store-card .other-store-banner { background: #f4f6f9; }
+.others-store-card .other-store-banner img { object-fit: contain !important; }

@@ -91,6 +91,11 @@ Route::group(['namespace' => 'RestAPI\v1', 'prefix' => 'v1', 'middleware' => ['a
         Route::get('config', 'configuration');
     });
 
+    Route::controller(\App\Http\Controllers\RestAPI\v1\AppLanguageController::class)->group(function () {
+        Route::get('app-languages', 'languages');
+        Route::get('app-translations/{code}', 'translations');
+    });
+
     Route::group(['prefix' => 'shipping-method', 'middleware' => 'apiGuestCheck'], function () {
         Route::controller(ShippingMethodController::class)->group(function () {
             Route::get('detail/{id}', 'get_shipping_method_info');

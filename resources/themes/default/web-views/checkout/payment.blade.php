@@ -90,7 +90,7 @@
                                                             <label class="d-flex align-items-center gap-2 mb-2 form-check py-2 cursor-pointer border-bottom">
                                                                 <input type="radio" id="click_pesa" name="online_payment" class="form-check-input custom-radio" value="click_pesa">
                                                                 <img width="30" src="{{ theme_asset(path: 'public/assets/front-end/img/icons/mobile-money.png') }}" alt="" onerror="this.src='{{ theme_asset(path: 'public/assets/front-end/img/icons/money.png') }}'">
-                                                                <span class="text-capitalize form-check-label fw-bold">ClickPesa</span>
+                                                                <span class="text-capitalize form-check-label fw-bold">{{ translate('Mobile_Money') }}</span>
                                                             </label>
                                                             <div class="px-2 py-2" id="click_pesa_input">
                                                                 @include('payment-methods.partials.click-pesa-checkout-fields', ['payment_gateway' => $payment_gateway])

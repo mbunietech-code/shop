@@ -12,6 +12,11 @@ class SMSModule
 {
     public static function sendCentralizedSMS($phone, $token)
     {
+        // The shop's explicitly enabled Beem gateway also applies when an addon is published.
+        $beem = self::get_settings('beem');
+        if (isset($beem) && ($beem['status'] ?? 0) == 1) {
+            return self::beem($phone, $token);
+        }
         $paymentPublishedStatus = config('get_payment_publish_status') ?? 0;
         return $paymentPublishedStatus == 1 ? SmsGateway::send($phone, $token) : SMSModule::send($phone, $token);
     }
@@ -246,50 +251,20 @@ class SMSModule
     public static function beem($receiver, $otp): string
     {
         $config = self::get_settings('beem');
-        $response = 'error';
-
-        if (isset($config) && $config['status'] == 1) {
-            $message = str_replace("#OTP#", $otp, $config['otp_template'] ?? 'Your OTP is #OTP#');
-            $apiKey = $config['api_key'] ?? env('BEEM_API_KEY');
-            $secretKey = $config['secret_key'] ?? env('BEEM_SECRET_KEY');
-            $sender = $config['sender'] ?? env('BEEM_SENDER');
-
-            try {
-                $curl = curl_init();
-                curl_setopt_array($curl, [
-                    CURLOPT_URL => 'https://apisms.beem.africa/v1/send',
-                    CURLOPT_RETURNTRANSFER => true,
-                    CURLOPT_CUSTOMREQUEST => 'POST',
-                    CURLOPT_POSTFIELDS => json_encode([
-                        'source_addr' => $sender,
-                        'schedule_time' => '',
-                        'encoding' => 0,
-                        'message' => $message,
-                        'recipients' => [
-                            [
-                                'recipient_id' => '1',
-                                'dest_addr' => $receiver,
-                            ],
-                        ],
-                    ]),
-                    CURLOPT_HTTPHEADER => [
-                        'Authorization: Basic ' . base64_encode($apiKey . ':' . $secretKey),
-                        'Content-Type: application/json',
-                    ],
-                ]);
-
-                $result = curl_exec($curl);
-                $error = curl_error($curl);
-                curl_close($curl);
-
-                $decoded = json_decode($result, true);
-                $response = !$error && isset($decoded['successful']) && $decoded['successful'] === true ? 'success' : 'error';
-            } catch (\Exception $exception) {
-                $response = 'error';
+        if (!isset($config) || ($config['status'] ?? 0) != 1) {
+            return 'error';
+        }
+        foreach (['api_key' => 'BEEM_API_KEY', 'secret_key' => 'BEEM_SECRET_KEY', 'sender' => 'BEEM_SENDER'] as $key => $environment) {
+            if (empty($config[$key])) {
+                $config[$key] = env($environment);
             }
         }
-
-        return $response;
+        $result = BeemSmsGateway::send((string) $receiver, (string) $otp, $config);
+        if (!$result['accepted']) {
+            // Provider diagnostics only: never log credentials, destination, body or OTP.
+            \Illuminate\Support\Facades\Log::warning('Beem SMS was not accepted', $result);
+        }
+        return $result['accepted'] ? 'success' : 'error';
     }
 
     public static function get_settings($name)

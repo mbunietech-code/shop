@@ -203,8 +203,11 @@ class ClickPesaPaymentController extends Controller
     private function handleWebhook(Request $request): JsonResponse
     {
         try {
+            // Checksums cover the body as sent; request input has already been trimmed and nulled by middleware.
+            $payload = json_decode($request->getContent(), true);
+
             $result = $this->clickPesaService->processWebhook(
-                $request->all(),
+                is_array($payload) ? $payload : $request->all(),
                 $request->headers->all(),
             );
 

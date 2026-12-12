@@ -64,7 +64,7 @@
         }
     </style>
 
-    <link rel="stylesheet" href="{{theme_asset(path: 'public/assets/front-end/css/custom.css')}}">
+    <link rel="stylesheet" href="{{theme_asset(path: 'public/assets/front-end/css/custom.css')}}?v=20261127">
 
     @php($google_tag_manager_id = getWebConfig(name: 'google_tag_manager_id'))
     @if($google_tag_manager_id )
