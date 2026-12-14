@@ -169,6 +169,15 @@
                             </form>
                         </div>
                     @endif
+                    <div class="d-flex justify-content-sm-end flex-wrap gap-2 mb-3">
+                        <form class="d-inline-block" action="{{route('admin.vendors.delete')}}" id="delete-vendor-form" method="POST">
+                            @csrf
+                            <input type="hidden" name="id" value="{{$seller['id']}}">
+                            <button type="button" class="btn btn-outline-danger px-5 form-alert" data-message="{{translate('this_vendor_their_shop_and_products_will_be_deleted_permanently').'?'}}" data-id="delete-vendor-form">
+                                <i class="tio-delete"></i> {{translate('delete_vendor')}}
+                            </button>
+                        </form>
+                    </div>
                 </div>
                 <hr>
                 <div class="d-flex gap-3 flex-wrap flex-lg-nowrap">

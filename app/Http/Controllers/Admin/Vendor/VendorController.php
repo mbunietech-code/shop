@@ -24,6 +24,7 @@ use App\Exports\VendorOrderListExport;
 use App\Http\Controllers\BaseController;
 use App\Http\Requests\Admin\VendorAddRequest;
 use App\Services\ShopService;
+use App\Services\VendorDeletionService;
 use App\Services\VendorService;
 use App\Traits\CommonTrait;
 use App\Traits\EmailTemplateTrait;
@@ -163,6 +164,22 @@ class VendorController extends BaseController
         }
         event(new VendorRegistrationEvent(email: $vendor['email'], data: $data));
         return back();
+    }
+
+    public function deleteVendor(Request $request, VendorDeletionService $deletionService): RedirectResponse
+    {
+        $vendor = $this->vendorRepo->getFirstWhere(params: ['id' => $request['id']]);
+        if (!$vendor) {
+            Toastr::error(translate('vendor_not_found_It_may_be_deleted'));
+            return redirect()->route('admin.vendors.vendor-list');
+        }
+        if ($blocker = $deletionService->getBlocker(vendorId: $vendor['id'])) {
+            Toastr::error(translate($blocker));
+            return back();
+        }
+        $deletionService->deleteVendor(vendor: $vendor);
+        Toastr::success(translate('vendor_deleted_successfully'));
+        return redirect()->route('admin.vendors.vendor-list');
     }
 
     public function exportList(Request $request): BinaryFileResponse

@@ -31,6 +31,11 @@ enum Vendor
         VIEW => 'admin-views.vendor.product-list'
     ];
 
+    const DELETE = [
+        URI => 'delete',
+        VIEW => ''
+    ];
+
     const STATUS = [
         URI => 'status',
         VIEW => ''
